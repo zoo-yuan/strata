@@ -48,6 +48,8 @@ git clone https://github.com/zoooooooyuan/strata ~/.agents/skills/strata
 
 For the enforcement layer on Claude Code, see [`ports/claude-code-hooks.md`](ports/claude-code-hooks.md).
 
+Full walkthrough for humans: **[docs/user-101.md](docs/user-101.md)**（用户 101 手册：安装后到底怎么用起来）.
+
 ## Three-minute start
 
 1. In your project, tell the agent: **"initialize strata"**. It interviews the repo (artifact tiers, safety-critical paths, module layout) and writes `AGENTS.md` + `docs/STATE.md` from templates — nothing else.
