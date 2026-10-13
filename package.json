@@ -1,0 +1,11 @@
+{
+  "name": "strata",
+  "version": "0.1.0",
+  "description": "Knowledge strata for long-lived AI-collaborative repos: trust hierarchy, distillation ritual, and machine-enforced session gates.",
+  "keywords": ["pi-package"],
+  "license": "MIT",
+  "pi": {
+    "extensions": ["./extensions/strata-guard.ts"],
+    "skills": ["./skills"]
+  }
+}
