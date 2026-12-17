@@ -5,7 +5,9 @@
    convention line. The lessons file records the structuralized result, not
    a third admonition. (Precedent: a "narrative drift" incident became a
    session-guard extension; a "stale .so mtime" artifact became an
-   environment check line.)
+   environment check line.) Mark the entry's status
+   `structuralized(<pointer>)`; the next full reap folds it to a one-line
+   pointer (see `references/reap.md`).
 
 2. **Formal verification, surgically.** For safety-critical invariants tests
    cannot reach (concurrent source selection, state-machine liveness,

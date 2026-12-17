@@ -6,7 +6,8 @@ description: >-
   session output into durable layers (state/ADR/lessons), enforce verification
   and review discipline, and stop stale docs from poisoning fresh agents.
   Use when: session start or "catch me up" (ground), session end / 收工 / distill /
-  handoff (distill), "audit docs" / drift suspected (audit), or initializing
+  handoff (distill), "audit docs" / drift suspected (audit), "reap" / 收割 /
+  prune / 文档堆积超预算 (reap + audit), or initializing
   strata in a repo that lacks AGENTS.md + docs/STATE.md (bootstrap).
 ---
 
@@ -41,19 +42,28 @@ Empty lists are written as "none". A pure-docs session's valid distill is one
 line: the as-of refresh. Freeze check: no new untracked dated narrative in
 `docs/` root without a ledger entry.
 
+Reap is distill's outbound half: delete handoffs this session consumed, and
+self-check STATE's line budget. The full decay pass (superseded ADRs, folded
+lessons, stale handoffs, anchor-rot list) runs inside audit — see
+`references/reap.md`.
+
 **Done when:** every candidate is placed or has a written reason; STATE's
-as-of points at the latest code commit (or HEAD for docs-only sessions); a
-≤6-line summary is given.
+as-of points at the latest code commit (or HEAD for docs-only sessions);
+consumed handoffs are deleted; a ≤6-line summary is given.
 
 ## Audit (on demand)
 
 Walk `docs/` against the trust hierarchy: dated narratives cited as current
 facts anywhere, STATE staleness, ADRs contradicting code, lessons that
-recurred without structuralization. Report with evidence anchors; fix by
-re-anchoring to code, not by rewriting history.
+recurred without structuralization. Then the mechanical passes — anchor-rot
+check and full reap scan (`references/reap.md`) — emitted as one batch
+proposal list; execute only after owner confirmation. Report with evidence
+anchors. Narrative is fixed by re-anchoring, never rewritten; active-layer
+errors are corrected or retired in place.
 
 **Done when:** every checked doc has a verdict; violations carry a proposed
-minimal fix.
+minimal fix; the rot list is empty or re-anchored; the reap proposal is
+approved-and-executed or deferred with a reason.
 
 ## Bootstrap (repo without the convention)
 

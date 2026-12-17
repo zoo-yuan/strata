@@ -31,6 +31,11 @@ if [ "$n" -eq 0 ]; then
 else
   echo "[strata ground] $state as-of ${asof:0:9} — $n code commits since. Code wins; re-verify STATE entries."
 fi
+modroot=$(dirname "$(dirname "$state")")
+corpus="STATE $(wc -l < "$root/$state") ln"
+[ -d "$root/$modroot/docs/adr" ] && corpus="$corpus · ADR $(ls "$root/$modroot/docs/adr"/*.md 2>/dev/null | wc -l)"
+[ -d "$root/$modroot/.scratch/handoff" ] && corpus="$corpus · handoff $(find "$root/$modroot/.scratch/handoff" -maxdepth 1 -type f 2>/dev/null | wc -l)"
+echo "[strata ground] corpus: $corpus (budgets in AGENTS.md; over budget → run reap/audit)"
 ```
 
 ## Settle gate

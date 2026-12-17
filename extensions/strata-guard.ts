@@ -9,7 +9,10 @@
  * Behavior:
  *   session_start        locate the convention root, compute STATE freshness
  *                        (code commits only; docs/ and .scratch/ and *.md
- *                        excluded), inject a grounding report + UI notice
+ *                        excluded), inject a grounding report + UI notice;
+ *                        also report active-layer corpus size (budgets parsed
+ *                        from AGENTS.md, strata defaults otherwise) — overflow
+ *                        flags the reap/audit decay pass (references/reap.md)
  *   agent_before_settle  if this run changed code files but STATE.md was not
  *                        touched, chain one reminder continuation (once per
  *                        session, baseline-diffed so pre-existing WIP from
@@ -98,7 +101,7 @@ async function locate(exec: Exec, cwd: string): Promise<StateInfo | null> {
   if (!best) return null;
 
   const stateRel = best.slice(repoRoot.length + 1);
-  const moduleRel = stateRel.replace(/\/docs\/STATE\.md$/, "") || ".";
+  const moduleRel = stateRel.replace(/(?:^|\/)docs\/STATE\.md$/, "") || ".";
   let asOf: string | null = null;
   try {
     const cat = await exec("cat", [best], { cwd: repoRoot, timeout: 5000 });
@@ -157,6 +160,107 @@ async function codeCommitsSince(
   }
 }
 
+interface Budgets {
+  state: number;
+  adr: number;
+  lessons: number;
+  handoffStaleDays: number;
+}
+
+const DEFAULT_BUDGETS: Budgets = { state: 60, adr: 30, lessons: 120, handoffStaleDays: 14 };
+
+/** Parse the canonical Budgets line from AGENTS.md; unknown fields keep defaults. */
+function parseBudgets(text: string): Budgets {
+  const budgets = { ...DEFAULT_BUDGETS };
+  const num = (re: RegExp): number | null => {
+    const m = text.match(re);
+    return m ? parseInt(m[1], 10) : null;
+  };
+  const state = num(/STATE\s*<=?\s*(\d+)/i);
+  const adr = num(/ADR\s*<=?\s*(\d+)/i);
+  const lessons = num(/LESSONS\s*<=?\s*(\d+)/i);
+  const stale = num(/HANDOFF\s*stale\s*>\s*(\d+)/i);
+  if (state !== null) budgets.state = state;
+  if (adr !== null) budgets.adr = adr;
+  if (lessons !== null) budgets.lessons = lessons;
+  if (stale !== null) budgets.handoffStaleDays = stale;
+  return budgets;
+}
+
+async function readFileLines(exec: Exec, root: string, rel: string): Promise<number | null> {
+  try {
+    const r = await exec("cat", [rel], { cwd: root, timeout: 5000 });
+    if (r.code !== 0) return null;
+    return r.stdout.replace(/\n$/, "").split("\n").length;
+  } catch {
+    return null;
+  }
+}
+
+async function countFiles(exec: Exec, root: string, dir: string): Promise<number> {
+  try {
+    const r = await exec("find", [dir, "-maxdepth", "1", "-type", "f"], { cwd: root, timeout: 5000 });
+    if (r.code !== 0) return 0;
+    return r.stdout.split("\n").filter(Boolean).length;
+  } catch {
+    return 0;
+  }
+}
+
+/** Active-layer corpus size vs budgets (references/reap.md). */
+async function corpusSection(exec: Exec, info: StateInfo): Promise<{ line: string; over: boolean }> {
+  const join = (x: string) => (info.moduleRel === "." ? x : `${info.moduleRel}/${x}`);
+  let budgets = { ...DEFAULT_BUDGETS };
+  try {
+    const ag = await exec("cat", [join("AGENTS.md")], { cwd: info.repoRoot, timeout: 5000 });
+    if (ag.code === 0) budgets = parseBudgets(ag.stdout);
+  } catch {
+    /* defaults */
+  }
+
+  const parts: string[] = [];
+  let over = false;
+
+  const stateLines = await readFileLines(exec, info.repoRoot, info.stateRel);
+  if (stateLines !== null) {
+    const bad = stateLines > budgets.state;
+    over ||= bad;
+    parts.push(`STATE ${stateLines}/${budgets.state} ln${bad ? "⚠" : ""}`);
+  }
+
+  const adr = await countFiles(exec, info.repoRoot, join("docs/adr"));
+  const adrBad = adr > budgets.adr;
+  over ||= adrBad;
+  parts.push(`ADR ${adr}/${budgets.adr}${adrBad ? "⚠" : ""}`);
+
+  const handoff = await countFiles(exec, info.repoRoot, join(".scratch/handoff"));
+  const handoffBad = handoff >= 5;
+  over ||= handoffBad;
+  parts.push(`handoff ${handoff}${handoffBad ? "⚠" : ""}`);
+
+  let lessons: number | null = null;
+  try {
+    const found = await exec(
+      "find",
+      [join("docs"), "-maxdepth", "1", "-type", "f", "(", "-iname", "*lesson*", "-o", "-iname", "*bitter*", ")"],
+      { cwd: info.repoRoot, timeout: 5000 }
+    );
+    const first = found.code === 0 ? found.stdout.split("\n").filter(Boolean)[0] : undefined;
+    if (first) lessons = await readFileLines(exec, info.repoRoot, first);
+  } catch {
+    /* n/a */
+  }
+  if (lessons !== null) {
+    const bad = lessons > budgets.lessons;
+    over ||= bad;
+    parts.push(`lessons ${lessons}/${budgets.lessons} ln${bad ? "⚠" : ""}`);
+  } else {
+    parts.push("lessons n/a");
+  }
+
+  return { line: `corpus: ${parts.join(" · ")}`, over };
+}
+
 export default function (pi: ExtensionAPI) {
   let intercepted = false;
   let baseline: Set<string> | null = null;
@@ -203,6 +307,14 @@ export default function (pi: ExtensionAPI) {
       }
     }
 
+    const corpus = await corpusSection(pi.exec, info);
+    report += `\n[strata ground] ${corpus.line}`;
+    if (corpus.over) {
+      report += "\n[strata ground] Active layers over budget — run the strata audit / reap pass (proposal list; owner approves once).";
+      level = "warning";
+      short += " · corpus over budget";
+    }
+
     pi.sendMessage({ customType: "strata-ground-report", content: report, display: true });
     if (ctx.hasUI) ctx.ui.notify(short, level);
   });
@@ -221,7 +333,7 @@ export default function (pi: ExtensionAPI) {
     if (!status.trim()) return;
 
     const current = snapshot(status);
-    const delta = baseline ? [...current].filter((l) => !baseline.has(l)) : [...current];
+    const delta = [...current].filter((l) => !baseline?.has(l));
     const { codeChanged, stateChanged } = classify(delta.join("\n"), info.stateRel);
     if (codeChanged.length === 0 || stateChanged) return;
 
